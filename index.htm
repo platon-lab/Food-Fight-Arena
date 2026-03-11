@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Food Fight Arena</title>
+    <style>
+        :root {
+            --glass-bg: rgba(255, 255, 255, 0.25);
+            --glass-border: rgba(255, 255, 255, 0.4);
+            --text-color: #2c3e50;
+            --hp-color: #ff4757;
+            --energy-color: #1e90ff;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+
+        body {
+            background: linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%);
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            color: var(--text-color);
+        }
+
+        .glass {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.2);
+        }
+
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* UI Overlays */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: none;
+        }
+
+        .bar-container {
+            position: absolute;
+            width: 40%;
+            height: 20px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 10px;
+            border: 2px solid white;
+            overflow: hidden;
+        }
+
+        #enemy-hp-container { top: 20px; left: 50%; transform: translateX(-50%); }
+        #player-hp-container { bottom: 80px; left: 20px; width: 30%; }
+        #player-energy-container { bottom: 50px; left: 20px; width: 30%; height: 12px; }
+
+        .bar-fill { height: 100%; width: 100%; transition: width 0.3s ease; }
+        #enemy-hp { background: var(--hp-color); }
+        #player-hp { background: var(--hp-color); }
+        #player-energy { background: var(--energy-color); width: 0%; }
+
+        /* Controls */
+        #joystick-zone {
+            position: absolute; bottom: 20px; right: 20px;
+            width: 120px; height: 120px;
+            border-radius: 50%;
+            pointer-events: auto;
+            display: flex; justify-content: center; align-items: center;
+        }
+        
+        #joystick-knob {
+            width: 50px; height: 50px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.8);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            position: absolute;
+            transition: transform 0.1s;
+        }
+
+        #super-btn {
+            position: absolute; bottom: 100px; left: 20px;
+            padding: 15px 20px;
+            border-radius: 25px;
+            font-weight: bold; font-size: 16px;
+            color: white; background: #ccc;
+            border: 2px solid white;
+            pointer-events: auto;
+            opacity: 0.5; transition: 0.3s;
+        }
+        #super-btn.ready {
+            background: linear-gradient(45deg, #ff9a9e, #fecfef);
+            opacity: 1; box-shadow: 0 0 15px #ff9a9e;
+            animation: pulse 1s infinite alternate;
+        }
+
+        /* Screens */
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 20;
+            background: inherit;
+        }
+
+        h1 { font-size: 2.5rem; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 2px; text-shadow: 2px 2px 4px rgba(255,255,255,0.5); text-align: center; }
+        
+        .grid {
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; padding: 20px;
+            max-width: 400px;
+        }
+
+        .char-card {
+            width: 90px; height: 120px;
+            border-radius: 15px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            pointer-events: auto;
+        }
+        .char-card:active { transform: scale(0.95); }
+        .char-img { width: 60px; height: 60px; border-radius: 50%; background: #fff; margin-bottom: 10px; object-fit: cover; border: 2px solid white; box-shadow: 0 4px 8px rgba(0,0,0,0.1); display: flex; align-items: center; justify-content: center; font-size: 24px;}
+        .char-name { font-weight: bold; font-size: 14px; }
+
+        .btn {
+            padding: 15px 40px; border: none; border-radius: 30px;
+            font-size: 1.2rem; font-weight: bold; color: #fff;
+            background: linear-gradient(45deg, #43e97b 0%, #38f9d7 100%);
+            box-shadow: 0 4px 15px rgba(67, 233, 123, 0.4);
+            margin-top: 20px; cursor: pointer; pointer-events: auto;
+        }
+
+        #game-over-screen { display: none; }
+        #result-text { font-size: 3rem; margin-bottom: 10px; }
+
+        @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.05); } }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="enemy-hp-container" class="bar-container glass"><div id="enemy-hp" class="bar-fill"></div></div>
+        <div id="player-hp-container" class="bar-container glass"><div id="player-hp" class="bar-fill"></div></div>
+        <div id="player-energy-container" class="bar-container glass"><div id="player-energy" class="bar-fill"></div></div>
+        
+        <div id="super-btn" class="glass">SUPER</div>
+        
+        <div id="joystick-zone" class="glass">
+            <div id="joystick-knob"></div>
+        </div>
+    </div>
+
+    <div id="start-screen" class="screen glass">
+        <h1>Вибір Героя</h1>
+        <div class="grid" id="char-grid"></div>
+    </div>
+
+    <div id="game-over-screen" class="screen glass">
+        <h1 id="result-text"></h1>
+        <button class="btn" onclick="resetGame()">Грати знову</button>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Screens & UI
+    const startScreen = document.getElementById('start-screen');
+    const uiLayer = document.getElementById('ui-layer');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const resultText = document.getElementById('result-text');
+    const enemyHpBar = document.getElementById('enemy-hp');
+    const playerHpBar = document.getElementById('player-hp');
+    const energyBar = document.getElementById('player-energy');
+    const superBtn = document.getElementById('super-btn');
+    
+    let width, height;
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Game Data
+    const CHARACTERS = {
+        'Tito': { color: '#FFD700', emojis: ['🍦', '🦴'], superName: 'Лавина морозива' },
+        'Smartik': { color: '#FFA500', emojis: ['🧀', '🥫'], superName: 'Сирна торнадо' },
+        'Junior': { color: '#8B4513', emojis: ['🥣'], superName: 'Шквал корму' },
+        'Fil': { color: '#A0522D', emojis: ['🥣'], superName: 'Шквал корму' },
+        'Milka': { color: '#808080', emojis: ['🪙'], superName: 'Кульки фольги' }
+    };
+
+    let images = {};
+    Object.keys(CHARACTERS).forEach(name => {
+        let img = new Image();
+        img.src = `${name}.png`;
+        images[name] = img;
+    });
+
+    // Populate Selection
+    const charGrid = document.getElementById('char-grid');
+    Object.keys(CHARACTERS).forEach(name => {
+        let card = document.createElement('div');
+        card.className = 'char-card glass';
+        card.innerHTML = `<div class="char-img" id="img-${name}">${name[0]}</div><div class="char-name">${name}</div>`;
+        card.onclick = () => startGame(name);
+        charGrid.appendChild(card);
+        
+        images[name].onload = () => {
+            document.getElementById(`img-${name}`).innerHTML = '';
+            document.getElementById(`img-${name}`).style.backgroundImage = `url(${name}.png)`;
+            document.getElementById(`img-${name}`).style.backgroundSize = 'cover';
+        };
+    });
+
+    // Game State
+    let state = 'menu'; // menu, playing, over
+    let player, enemy;
+    let projectiles = [];
+    let particles = [];
+    let trails = [];
+    let frameCount = 0;
+    let difficultyMultiplier = 1;
+    
+    // Joystick State
+    let joyActive = false;
+    let joyX = 0;
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+
+    // Audio synth for feedback (offline without files)
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSound(type) {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        if (type === 'shoot') {
+            osc.type = 'sine'; osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+        } else if (type === 'hit') {
+            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.2);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+        } else if (type === 'super') {
+            osc.type = 'square'; osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + 0.5);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.5);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.5);
+        }
+    }
+
+    // Classes
+    class Hero {
+        constructor(name, isPlayer) {
+            this.name = name;
+            this.isPlayer = isPlayer;
+            this.radius = 35;
+            this.x = width / 2;
+            this.y = isPlayer ? height - 100 : 100;
+            this.vx = 0;
+            this.speed = 5;
+            this.hp = 5;
+            this.maxHp = 5;
+            this.energy = 0;
+            this.maxEnergy = 100;
+            this.shootTimer = 0;
+            this.data = CHARACTERS[name];
+        }
+
+        draw() {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+            if (images[this.name] && images[this.name].complete) {
+                ctx.clip();
+                ctx.drawImage(images[this.name], this.x - this.radius, this.y - this.radius, this.radius * 2, this.radius * 2);
+            } else {
+                ctx.fillStyle = this.data.color;
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.font = '20px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.name[0], this.x, this.y);
+            }
+            ctx.restore();
+            
+            // Border glow
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = this.isPlayer ? '#38f9d7' : '#ff4757';
+            ctx.stroke();
+
+            // Trail
+            if (frameCount % 3 === 0 && Math.abs(this.vx) > 0.5) {
+                trails.push({x: this.x, y: this.y, r: this.radius, color: this.data.color, alpha: 0.5});
+            }
+        }
+
+        update() {
+            this.x += this.vx;
+            if (this.x < this.radius) this.x = this.radius;
+            if (this.x > width - this.radius) this.x = width - this.radius;
+
+            // Auto shoot
+            this.shootTimer++;
+            let shootThreshold = this.isPlayer ? 40 : Math.max(20, 60 - difficultyMultiplier * 10);
+            if (this.shootTimer > shootThreshold) {
+                this.shoot();
+                this.shootTimer = 0;
+            }
+
+            // Energy regen
+            if (this.isPlayer && this.energy < this.maxEnergy) {
+                this.energy += 0.2;
+                updateUI();
+            }
+
+            // Enemy AI
+            if (!this.isPlayer) {
+                if (Math.random() < 0.02) this.vx = (Math.random() - 0.5) * 10 * difficultyMultiplier;
+                // Try to dodge
+                let danger = projectiles.find(p => p.owner !== this && Math.abs(p.x - this.x) < 50 && p.y < this.y + 150 && p.vy < 0);
+                if (danger) {
+                    this.vx = danger.x > this.x ? -this.speed : this.speed;
+                }
+            }
+        }
+
+        shoot(superAttack = false) {
+            playSound(superAttack ? 'super' : 'shoot');
+            const dir = this.isPlayer ? -1 : 1;
+            const speed = (7 + difficultyMultiplier) * dir;
+            const emoji = this.data.emojis[Math.floor(Math.random() * this.data.emojis.length)];
+
+            if (!superAttack) {
+                projectiles.push(new Projectile(this.x, this.y + (this.radius * dir), 0, speed, emoji, this));
+            } else {
+                // Special attacks
+                if (this.name === 'Tito') {
+                    for(let i=0; i<8; i++) {
+                        setTimeout(() => {
+                            if(state !== 'playing') return;
+                            projectiles.push(new Projectile(Math.random()*width, this.y, 0, speed*1.5, '🍦', this));
+                        }, i * 150);
+                    }
+                } else if (this.name === 'Smartik') {
+                    for(let i=-2; i<=2; i++) {
+                        let p = new Projectile(this.x, this.y, i*2, speed, '🧀', this);
+                        p.wiggle = true;
+                        projectiles.push(p);
+                    }
+                } else if (this.name === 'Junior' || this.name === 'Fil') {
+                    for(let i=0; i<10; i++) {
+                        setTimeout(() => {
+                            if(state !== 'playing') return;
+                            projectiles.push(new Projectile(this.x + (Math.random()*40-20), this.y, (Math.random()-0.5)*2, speed*1.2, '🥣', this));
+                        }, i * 100);
+                    }
+                } else if (this.name === 'Milka') {
+                    for(let i=0; i<Math.PI*2; i+=Math.PI/4) {
+                        projectiles.push(new Projectile(this.x, this.y, Math.cos(i)*8, Math.sin(i)*8, '🪙', this));
+                    }
+                }
+            }
+        }
+    }
+
+    class Projectile {
+        constructor(x, y, vx, vy, emoji, owner) {
+            this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+            this.emoji = emoji; this.owner = owner;
+            this.radius = 15;
+            this.angle = 0;
+            this.wiggle = false;
+            this.baseX = x;
+        }
+        update() {
+            if(this.wiggle) {
+                this.x = this.baseX + Math.sin(this.y * 0.05) * 50;
+                this.baseX += this.vx;
+            } else {
+                this.x += this.vx;
+            }
+            this.y += this.vy;
+            this.angle += 0.1;
+            
+            if (frameCount % 5 === 0) {
+                trails.push({x: this.x, y: this.y, r: 5, color: 'rgba(255,255,255,0.5)', alpha: 0.5});
+            }
+        }
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.angle);
+            ctx.font = '24px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(this.emoji, 0, 0);
+            ctx.restore();
+        }
+    }
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x; this.y = y;
+            this.vx = (Math.random() - 0.5) * 10;
+            this.vy = (Math.random() - 0.5) * 10;
+            this.life = 1;
+            this.color = color;
+        }
+        update() {
+            this.x += this.vx; this.y += this.vy;
+            this.life -= 0.05;
+        }
+        draw() {
+            ctx.fillStyle = this.color;
+            ctx.globalAlpha = Math.max(0, this.life);
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 5, 0, Math.PI*2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    // Input Handling
+    joyZone.addEventListener('touchstart', handleJoyStart, {passive: false});
+    joyZone.addEventListener('touchmove', handleJoyMove, {passive: false});
+    joyZone.addEventListener('touchend', handleJoyEnd);
+    joyZone.addEventListener('mousedown', handleJoyStart);
+    document.addEventListener('mousemove', handleJoyMove);
+    document.addEventListener('mouseup', handleJoyEnd);
+
+    function handleJoyStart(e) {
+        if(state !== 'playing') return;
+        joyActive = true;
+        handleJoyMove(e);
+    }
+    function handleJoyMove(e) {
+        if (!joyActive) return;
+        e.preventDefault();
+        let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        let rect = joyZone.getBoundingClientRect();
+        let centerX = rect.left + rect.width / 2;
+        joyX = clientX - centerX;
+        let maxDist = rect.width / 2 - 25;
+        if (joyX > maxDist) joyX = maxDist;
+        if (joyX < -maxDist) joyX = -maxDist;
+        joyKnob.style.transform = `translate(${joyX}px, 0)`;
+        player.vx = (joyX / maxDist) * player.speed;
+    }
+    function handleJoyEnd() {
+        joyActive = false;
+        joyX = 0;
+        joyKnob.style.transform = `translate(0px, 0px)`;
+        if(player) player.vx = 0;
+    }
+
+    superBtn.addEventListener('touchstart', triggerSuper, {passive:false});
+    superBtn.addEventListener('mousedown', triggerSuper);
+
+    function triggerSuper(e) {
+        e.preventDefault();
+        if (state === 'playing' && player.energy >= player.maxEnergy) {
+            player.energy = 0;
+            player.shoot(true);
+            updateUI();
+        }
+    }
+
+    function updateUI() {
+        if(!player || !enemy) return;
+        playerHpBar.style.width = `${(player.hp / player.maxHp) * 100}%`;
+        enemyHpBar.style.width = `${(enemy.hp / enemy.maxHp) * 100}%`;
+        energyBar.style.width = `${(player.energy / player.maxEnergy) * 100}%`;
+        
+        if (player.energy >= player.maxEnergy) {
+            superBtn.classList.add('ready');
+        } else {
+            superBtn.classList.remove('ready');
+        }
+    }
+
+    function createExplosion(x, y, color) {
+        playSound('hit');
+        for(let i=0; i<15; i++) particles.push(new Particle(x, y, color));
+    }
+
+    // Main Loop
+    function startGame(selectedName) {
+        audioCtx.resume();
+        startScreen.style.display = 'none';
+        uiLayer.style.display = 'block';
+        gameOverScreen.style.display = 'none';
+        
+        player = new Hero(selectedName, true);
+        
+        // Pick random enemy
+        let enemies = Object.keys(CHARACTERS).filter(n => n !== selectedName);
+        if(enemies.length === 0) enemies = [selectedName];
+        let enemyName = enemies[Math.floor(Math.random() * enemies.length)];
+        enemy = new Hero(enemyName, false);
+        
+        projectiles = [];
+        particles = [];
+        trails = [];
+        frameCount = 0;
+        difficultyMultiplier = 1;
+        state = 'playing';
+        
+        updateUI();
+        loop();
+    }
+
+    function resetGame() {
+        startScreen.style.display = 'flex';
+        uiLayer.style.display = 'none';
+        gameOverScreen.style.display = 'none';
+        ctx.clearRect(0,0,width,height);
+        state = 'menu';
+    }
+
+    function loop() {
+        if (state !== 'playing') return;
+        requestAnimationFrame(loop);
+        
+        frameCount++;
+        difficultyMultiplier = 1 + (frameCount / 3600); // gets harder every minute
+        
+        ctx.clearRect(0, 0, width, height);
+
+        // Draw Trails
+        for (let i = trails.length - 1; i >= 0; i--) {
+            let t = trails[i];
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.r, 0, Math.PI*2);
+            ctx.fillStyle = t.color;
+            ctx.globalAlpha = t.alpha;
+            ctx.fill();
+            t.alpha -= 0.05;
+            t.r *= 0.9;
+            if (t.alpha <= 0) trails.splice(i, 1);
+        }
+        ctx.globalAlpha = 1;
+
+        // Update & Draw Entities
+        player.update();
+        enemy.update();
+        player.draw();
+        enemy.draw();
+
+        // Projectiles
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+            let p = projectiles[i];
+            p.update();
+            p.draw();
+
+            // Off screen
+            if (p.y < -50 || p.y > height + 50 || p.x < -50 || p.x > width + 50) {
+                projectiles.splice(i, 1);
+                continue;
+            }
+
+            // Collision
+            let target = p.owner === player ? enemy : player;
+            let dist = Math.hypot(p.x - target.x, p.y - target.y);
+            if (dist < p.radius + target.radius) {
+                target.hp -= 1;
+                createExplosion(p.x, p.y, target.data.color);
+                projectiles.splice(i, 1);
+                updateUI();
+                
+                // Shake effect
+                canvas.style.transform = `translate(${(Math.random()-0.5)*10}px, ${(Math.random()-0.5)*10}px)`;
+                setTimeout(() => canvas.style.transform = 'none', 50);
+
+                if (target.hp <= 0) {
+                    endGame(target === enemy);
+                }
+            }
+        }
+
+        // Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+            particles[i].update();
+            particles[i].draw();
+            if (particles[i].life <= 0) particles.splice(i, 1);
+        }
+    }
+
+    function endGame(playerWon) {
+        state = 'over';
+        uiLayer.style.display = 'none';
+        gameOverScreen.style.display = 'flex';
+        resultText.innerText = playerWon ? "ПЕРЕМОГА!" : "ПРОГРАШ!";
+        resultText.style.color = playerWon ? "#43e97b" : "#ff4757";
+    }
+
+</script>
+</body>
+</html>
